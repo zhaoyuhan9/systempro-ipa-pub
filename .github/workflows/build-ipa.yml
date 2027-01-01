@@ -17,13 +17,16 @@ jobs:
 
       - name: Fetch source
         run: |
-          set -euxo pipefail
-          URL=$(cat src_url.txt | tr -d '\r\n')
-          mkdir -p app && cd app
-          curl -fsSL --max-time 300 -o /tmp/sp-src.tar.gz "$URL"
-          gzip -t /tmp/sp-src.tar.gz
-          tar -xzf /tmp/sp-src.tar.gz
-          ls
+          set -eux
+          ok=0
+          for URL in $(grep -v '^$' src_url.txt); do
+            echo "try $URL"
+            if curl -fsSL --retry 3 --retry-delay 3 --max-time 300 -o /tmp/sp-src.tar.gz "$URL" && gzip -t /tmp/sp-src.tar.gz; then
+              ok=1; echo "got source from $URL"; break
+            fi
+          done
+          [ "$ok" = "1" ] || { echo "no usable source"; exit 1; }
+          mkdir -p app && cd app && tar -xzf /tmp/sp-src.tar.gz && ls
 
       - name: Build unsigned
         working-directory: app
@@ -40,7 +43,6 @@ jobs:
             cp -R "$APP" Payload/
             zip -qry "$GITHUB_WORKSPACE/SYSTEMPRO-unsigned.ipa" Payload
           fi
-          ls -la "$GITHUB_WORKSPACE" | head -20
 
       - name: Publish release assets
         if: always()
@@ -48,7 +50,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -x
+          [ -f build.log ] || echo "no build.log" > build.log
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest --title "auto build $GITHUB_RUN_NUMBER" --notes "source sha=${{ github.sha }}" || true
-          [ -f build.log ] && gh release upload latest build.log --clobber || true
+          gh release upload latest build.log --clobber || true
           [ -f SYSTEMPRO-unsigned.ipa ] && gh release upload latest SYSTEMPRO-unsigned.ipa --clobber || true
