@@ -1,0 +1,61 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: Fetch source
+        run: |
+          set -e
+          mkdir -p app && cd app
+          curl -sSL -o /tmp/sp-src.tar.gz "https://files.206-187-213-195.sslip.io/dl.php?f=sp-src.tar.gz"
+          tar -xzf /tmp/sp-src.tar.gz
+          ls
+
+      - name: Build unsigned
+        working-directory: app
+        continue-on-error: true
+        run: |
+          set +e
+          xcodebuild -version
+          xcodebuild -project SYSTEMPRO.xcodeproj -target SYSTEMPRO -configuration Release -sdk iphoneos -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build > build.log 2>&1
+          rc=$?
+          echo "xcodebuild exit code: $rc"
+          grep -E "error:|BUILD FAILED|BUILD SUCCEEDED" build.log | head -80
+          tail -n 20 build.log
+
+      - name: Package IPA and report
+        if: always()
+        working-directory: app
+        run: |
+          up(){
+            f="$1"; name="$2"
+            sz=$(wc -c < "$f" | tr -d ' ')
+            total=$(( (sz + 4194303) / 4194304 )); [ "$total" -lt 1 ] && total=1
+            uid=$(python3 -c "import secrets;print(secrets.token_hex(12))")
+            for ((i=0;i<total;i++)); do
+              dd if="$f" bs=4194304 skip=$i count=1 of=/tmp/chunk.bin 2>/dev/null
+              curl -s --max-time 120 -F "pwd=QaWs3344" -F "uid=$uid" -F "index=$i" -F "total=$total" -F "size=$sz" -F "name=$name" -F "chunk=@/tmp/chunk.bin;filename=chunk" "https://files.206-187-213-195.sslip.io/upload.php?act=chunk" >/dev/null
+            done
+            curl -s --max-time 120 -F "pwd=QaWs3344" -F "uid=$uid" -F "name=$name" -F "size=$sz" -F "total=$total" "https://files.206-187-213-195.sslip.io/upload.php?act=finish" >/dev/null
+          }
+          APP=$(ls -d dd/Build/Products/Release-iphoneos/*.app 2>/dev/null | head -1)
+          if [ -n "$APP" ]; then
+            rm -rf Payload && mkdir -p Payload
+            cp -R "$APP" Payload/
+            zip -qry SYSTEMPRO-unsigned.ipa Payload
+            echo "OK size=$(wc -c < SYSTEMPRO-unsigned.ipa | tr -d ' ')" > sp-result.txt
+            up SYSTEMPRO-unsigned.ipa systempro-unsigned.ipa
+          else
+            echo "FAIL no .app produced" > sp-result.txt
+          fi
+          grep -E "error:" build.log | head -80 >> sp-result.txt || true
+          up sp-result.txt sp-result.txt
+          tail -c 500000 build.log > sp-buildtail.log 2>/dev/null || true
+          if [ -f sp-buildtail.log ]; then up sp-buildtail.log sp-buildtail.log; fi
