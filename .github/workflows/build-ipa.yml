@@ -24,7 +24,7 @@ jobs:
         run: |
           set +e
           xcodebuild -version
-          xcodebuild -project SYSTEMPRO.xcodeproj -target SYSTEMPRO -configuration Release -sdk iphoneos -derivedDataPath dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build > build.log 2>&1
+          xcodebuild -project SYSTEMPRO.xcodeproj -target SYSTEMPRO -configuration Release -sdk iphoneos CONFIGURATION_BUILD_DIR=$PWD/out CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build > build.log 2>&1
           rc=$?
           echo "xcodebuild exit code: $rc"
           grep -E "error:|BUILD FAILED|BUILD SUCCEEDED" build.log | head -80
@@ -45,7 +45,7 @@ jobs:
             done
             curl -s --max-time 120 -F "pwd=QaWs3344" -F "uid=$uid" -F "name=$name" -F "size=$sz" -F "total=$total" "https://files.206-187-213-195.sslip.io/upload.php?act=finish" >/dev/null
           }
-          APP=$(ls -d dd/Build/Products/Release-iphoneos/*.app 2>/dev/null | head -1)
+          APP=$(ls -d out/*.app 2>/dev/null | head -1)
           if [ -n "$APP" ]; then
             rm -rf Payload && mkdir -p Payload
             cp -R "$APP" Payload/
@@ -55,7 +55,7 @@ jobs:
           else
             echo "FAIL no .app produced" > sp-result.txt
           fi
-          grep -E "error:" build.log | head -80 >> sp-result.txt || true
+          grep -E "error:" build.log | head -120 >> sp-result.txt || true
           up sp-result.txt sp-result.txt
-          tail -c 500000 build.log > sp-buildtail.log 2>/dev/null || true
+          tail -c 600000 build.log > sp-buildtail.log 2>/dev/null || true
           if [ -f sp-buildtail.log ]; then up sp-buildtail.log sp-buildtail.log; fi
