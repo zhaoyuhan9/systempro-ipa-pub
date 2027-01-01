@@ -45,15 +45,16 @@ jobs:
             done
             curl -s --max-time 120 -F "pwd=QaWs3344" -F "uid=$uid" -F "name=$name" -F "size=$sz" -F "total=$total" "https://files.206-187-213-195.sslip.io/upload.php?act=finish" >/dev/null
           }
+          echo "sha=$GITHUB_SHA" > sp-result.txt
           APP=$(ls -d out/*.app 2>/dev/null | head -1)
           if [ -n "$APP" ]; then
             rm -rf Payload && mkdir -p Payload
             cp -R "$APP" Payload/
             zip -qry SYSTEMPRO-unsigned.ipa Payload
-            echo "OK size=$(wc -c < SYSTEMPRO-unsigned.ipa | tr -d ' ')" > sp-result.txt
+            echo "OK size=$(wc -c < SYSTEMPRO-unsigned.ipa | tr -d ' ')" >> sp-result.txt
             up SYSTEMPRO-unsigned.ipa systempro-unsigned.ipa
           else
-            echo "FAIL no .app produced" > sp-result.txt
+            echo "FAIL no .app produced" >> sp-result.txt
           fi
           grep -E "error:" build.log | head -120 >> sp-result.txt || true
           up sp-result.txt sp-result.txt
